@@ -86,9 +86,8 @@ public sealed class Stats : IDisposable
     }
 
     // ---------------------------------------------------------------- disks
-    static object? DiskUsage(string path)
+    static object DiskUsage(string path, (long Total, long Free) d)
     {
-        if (Native.DiskSpace(path) is not { } d) return null;
         long used = d.Total - d.Free;
         return new { path, total = d.Total, used, free = d.Free, pct = used + d.Free > 0 ? Js.Fixed1((double)used / (used + d.Free) * 100) : 0 };
     }
@@ -105,11 +104,13 @@ public sealed class Stats : IDisposable
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { /* the root is enough */ }
         }
         var disks = new List<object>();
-        var seen = new HashSet<(long, long)>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in paths)
         {
-            if (Native.DiskSpace(p) is not { } d || !seen.Add((d.Total, d.Total - d.Free))) continue;
-            disks.Add(DiskUsage(p)!);
+            if (Native.DiskSpace(p) is not { } d) continue;
+            string key = Native.VolumeId(p) ?? $"{d.Total}:{d.Total - d.Free}";
+            if (!seen.Add(key)) continue;
+            disks.Add(DiskUsage(p, d));
         }
         return disks;
     }
