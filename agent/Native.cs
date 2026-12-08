@@ -122,6 +122,34 @@ static class Native
         return (total * cluster, free * cluster);
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool GetVolumePathNameW(string fileName, [Out] char[] volumePathName, uint bufferLength);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool GetVolumeNameForVolumeMountPointW(string mountPoint, [Out] char[] volumeName, uint bufferLength);
+
+    /// <summary>
+    /// A stable key for the volume holding path: its volume GUID when local (handles drive letters
+    /// and mount points on the same volume), or the volume root path (e.g. a UNC share) when not.
+    /// </summary>
+    public static string? VolumeId(string path)
+    {
+        string target = path;
+        try { target = new DirectoryInfo(path).ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? path; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { }
+        var mount = new char[1024];
+        if (!GetVolumePathNameW(target, mount, (uint)mount.Length)) return null;
+        int mountLen = Array.IndexOf(mount, '\0');
+        string root = new(mount, 0, mountLen >= 0 ? mountLen : mount.Length);
+        var guid = new char[128];
+        if (GetVolumeNameForVolumeMountPointW(root, guid, (uint)guid.Length))
+        {
+            int guidLen = Array.IndexOf(guid, '\0');
+            return new(guid, 0, guidLen >= 0 ? guidLen : guid.Length);
+        }
+        return root.ToUpperInvariant();
+    }
+
     // ---------------------------------------------------------------- starting Ollama
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
