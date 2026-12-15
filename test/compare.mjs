@@ -569,13 +569,13 @@ try {
   start("csharp", csCmd, csArgs, CS_PORT, diskEnv);
   await waitHealthy(CS_PORT, "csharp");
 
+  for (const c of general) await check("general", c);
   const stats = await fetch(`http://127.0.0.1:${CS_PORT}/stats`, { headers: auth }).then((r) => r.json());
   const paths = stats.system.disks.map((d) => d.path);
   const sameVolume = fs.statSync(paths[0]).dev === fs.statSync(".").dev;
   const aliases = paths.filter((p) => [".", process.cwd(), junction].includes(p));
   record("disks", "first path on the working volume", firstDifference(sameVolume ? [] : ["."], aliases));
 
-  for (const c of general) await check("general", c);
   try {
     await checkEnv();
   } finally {
