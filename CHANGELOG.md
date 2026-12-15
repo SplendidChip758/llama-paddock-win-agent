@@ -1,3 +1,9 @@
+## [0.10.1-dev.1](https://github.com/SplendidChip758/llama-paddock-win-agent/compare/v0.10.0...v0.10.1-dev.1) (2026-12-15)
+
+### Bug Fixes
+
+* report each Windows volume once across disk path aliases ([#12](https://github.com/SplendidChip758/llama-paddock-win-agent/issues/12)) ([e39b241](https://github.com/SplendidChip758/llama-paddock-win-agent/commit/e39b2410a07c4a3fb9f39f536acfb5c9ab3b27c9))
+
 ## [0.10.0](https://github.com/SplendidChip758/llama-paddock-win-agent/compare/v0.9.0...v0.10.0) (2026-12-05)
 
 ### Features
