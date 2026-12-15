@@ -105,21 +105,45 @@ static class Native
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool GetDiskFreeSpaceW(string path, out uint sectorsPerCluster, out uint bytesPerSector, out uint freeClusters, out uint totalClusters);
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern bool GetVolumePathNameW(string path, [Out] char[] root, uint length);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern bool GetVolumeNameForVolumeMountPointW(string root, [Out] char[] guid, uint length);
+
+    static string VolumeKey(string fullPath)
+    {
+        // A final directory symlink can point at a drive other than its parent.
+        try { fullPath = new DirectoryInfo(fullPath).ResolveLinkTarget(true)?.FullName ?? fullPath; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { }
+        var root = new char[Math.Max(261, fullPath.Length + 2)];
+        if (!GetVolumePathNameW(fullPath, root, (uint)root.Length)) return fullPath;
+        var mount = new string(root, 0, Array.IndexOf(root, '\0'));
+        var guid = new char[50];
+        // A local volume can have several mount points. UNC shares use their share root.
+        return GetVolumeNameForVolumeMountPointW(mount, guid, (uint)guid.Length)
+            ? new string(guid, 0, Array.IndexOf(guid, '\0')) : mount;
+    }
+
     /// <summary>
     /// A drive's size and free space in whole clusters, as Node's fs.statfsSync() gives them; null when
     /// the path can't be read. A file's folder is used, as libuv does.
     /// </summary>
-    public static (long Total, long Free)? DiskSpace(string path)
+    public static (long Total, long Free, string Volume)? DiskSpace(string path)
     {
+        // GetVolumePathNameW resolves an unqualified relative path to the boot volume.
+        try { path = Path.GetFullPath(path); }
+        catch (Exception e) when (e is ArgumentException or IOException or NotSupportedException) { return null; }
         if (!GetDiskFreeSpaceW(path, out var spc, out var bps, out var free, out var total))
         {
             const int ErrorDirectory = 267;
-            if (Marshal.GetLastWin32Error() != ErrorDirectory || Path.GetDirectoryName(Path.GetFullPath(path)) is not { } dir
+            if (Marshal.GetLastWin32Error() != ErrorDirectory || Path.GetDirectoryName(path) is not { } dir
                 || !GetDiskFreeSpaceW(dir + "\\", out spc, out bps, out free, out total))
                 return null;
+            path = dir;
         }
         long cluster = (long)spc * bps;
-        return (total * cluster, free * cluster);
+        return (total * cluster, free * cluster, VolumeKey(path));
     }
 
     // ---------------------------------------------------------------- starting Ollama

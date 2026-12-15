@@ -258,8 +258,8 @@ function statsView(b) {
   const s = b.system;
   Object.assign(t.system, { hostname: s.hostname, cpu_count: s.cpu_count, load: s.load, swap: s.swap });
   t.system.mem.total = s.mem.total;
-  // both agents tell drives apart by size and used space, so a busy drive that changes between two
-  // reads can be listed twice: one per size is compared
+  // The legacy agent can list a busy drive twice. Compare its stable shape here;
+  // check the raw C# disk list separately for aliases and relative paths.
   const bySize = new Map(s.disks.map((d) => [d.total, d]).reverse());
   t.system.disks = [...bySize.values()].reverse().map((d) => ({ ...typed(d), path: d.path, total: d.total }));
   if (s.ollama_process) Object.assign(t.system.ollama_process, { pid: s.ollama_process.pid, runners: s.ollama_process.runners });
@@ -558,13 +558,24 @@ try {
       await new Promise((r) => setTimeout(r, 250));
     }
   }
-  start("node", process.execPath, [path.join(data, "paddock-agent.mjs")], NODE_PORT);
+  // The hosted runner checks out on a secondary drive. Both spellings of the
+  // working directory and a junction to it should select the same volume.
+  const junction = path.join(tmp, "checkout-link");
+  fs.symlinkSync(process.cwd(), junction, "junction");
+  const diskEnv = { PADDOCK_DISK_PATHS: [".", process.cwd(), junction].join(",") };
+  start("node", process.execPath, [path.join(data, "paddock-agent.mjs")], NODE_PORT, diskEnv);
   // the Node agent makes the key first; the C# agent then loads the same one
   await waitHealthy(NODE_PORT, "node");
-  start("csharp", csCmd, csArgs, CS_PORT);
+  start("csharp", csCmd, csArgs, CS_PORT, diskEnv);
   await waitHealthy(CS_PORT, "csharp");
 
   for (const c of general) await check("general", c);
+  const stats = await fetch(`http://127.0.0.1:${CS_PORT}/stats`, { headers: auth }).then((r) => r.json());
+  const paths = stats.system.disks.map((d) => d.path);
+  const sameVolume = fs.statSync(paths[0]).dev === fs.statSync(".").dev;
+  const aliases = paths.filter((p) => [".", process.cwd(), junction].includes(p));
+  record("disks", "first path on the working volume", firstDifference(sameVolume ? [] : ["."], aliases));
+
   try {
     await checkEnv();
   } finally {
